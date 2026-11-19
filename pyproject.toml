@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "truck-inspection-doctor"
+version = "1.0.0"
+description = "Audit a fleet DVIR and pre-trip inspection CSV export for missed inspections and uncertified defects"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+
+[project.scripts]
+truck-inspection-doctor = "truck_inspection_doctor:main_entry"
+
+[tool.setuptools]
+py-modules = ["truck_inspection_doctor"]

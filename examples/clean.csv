@@ -1,0 +1,4 @@
+inspection_id,unit_id,driver,inspection_date,defect_found,defect_severity,defect_description,repair_certified,repair_certified_at,dispatched,driver_signed,odometer
+I-101,T-101,Ana,2026-11-18,no,none,,no,,no,yes,120100
+I-102,T-102,Ben,2026-11-18,yes,minor,Worn wiper blade,yes,2026-11-18,no,yes,98450
+I-103,T-103,Cara,2026-11-18,no,none,,no,,no,yes,201300

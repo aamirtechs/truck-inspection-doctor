@@ -1,0 +1,25 @@
+inspection_id,unit_id,driver,inspection_date,defect_found,defect_severity,defect_description,repair_certified,repair_certified_at,dispatched,driver_signed,odometer
+I-001,T-101,Ana,2026-11-18,no,none,,no,,no,yes,120100
+I-002,T-102,Ben,2026-11-18,yes,minor,Worn wiper blade,no,,no,yes,98450
+I-003,T-103,Cara,2026-11-17,yes,safety-critical,Brake air leak,no,,yes,yes,201300
+I-004,T-104,Dan,2026-11-16,no,none,,no,,no,yes,150000
+I-005,T-105,Eve,2026-11-18,yes,safety-critical,Cracked windshield,yes,2026-11-18,no,yes,88200
+I-006,T-101,Ana,2026-11-17,yes,minor,Low tire pressure,yes,2026-11-17,no,yes,120000
+I-007,T-102,Ben,2026-11-17,yes,minor,Worn wiper blade,no,,no,yes,98300
+I-008,T-103,Cara,2026-11-18,no,none,,no,,no,no,201400
+I-009,T-106,Frank,2026-11-15,no,none,,no,,no,yes,75000
+I-010,T-101,Ana,2026-11-16,yes,minor,,no,,no,yes,119900
+I-011,T-104,Dan,2026-11-15,yes,minor,Loose mirror,yes,2026-11-15,no,yes,149800
+I-012,T-105,Eve,2026-11-17,yes,minor,Worn wiper blade,yes,2026-11-17,no,yes,88100
+I-013,T-102,Ben,2026-11-16,yes,minor,Worn wiper blade,yes,2026-11-16,no,yes,98200
+I-014,T-103,Cara,not-a-date,no,none,,no,,no,yes,201500
+I-015,T-104,Dan,2026-12-01,no,none,,no,,no,yes,150100
+I-016,T-105,Eve,2026-11-17,yes,minor,,yes,2026-11-17,no,yes,88300
+I-017,T-106,Frank,2026-11-14,yes,minor,Headlight out,no,,no,yes,74900
+I-018,T-101,Ana,2026-11-15,no,none,,no,,no,yes,
+I-001,T-101,Ana,2026-11-18,no,none,,no,,no,yes,120100
+I-019,T-107,Grace,2026-11-18,no,none,,no,,no,yes,60000,extra-field
+,T-107,Grace,2026-11-18,no,none,,no,,no,yes,60000
+I-020,,Grace,2026-11-18,no,none,,no,,no,yes,60000
+I-021,T-103,Cara,,no,none,,no,,no,yes,201600
+I-022,T-101,Ana,2026-11-18,yes,catastrophic,Steering play,no,,no,yes,120200
