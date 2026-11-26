@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Truck Inspection Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+input[type=text],input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Truck Inspection Doctor</h1><p>Audit a fleet DVIR and pre-trip inspection CSV export for missed inspections, uncertified defects, and bad data.</p></div></header>
+<main><div class="card">
+<label for="file">Input CSV file</label>
+<input type="file" id="file" accept=".csv,text/csv">
+<label for="input">Or paste the CSV</label>
+<textarea id="input" spellcheck="false" placeholder="Paste an inspection CSV export here, or load the sample."></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-asof">As of date <span class="hint">(--as-of)</span></label><input type="text" id="opt-asof" value="2026-11-18"></div>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="sample-clean" type="button">Load clean sample</button><button class="alt" id="sample-warnings" type="button">Load warnings-only sample</button><button class="alt" id="download" type="button">Download report</button></div>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/truck-inspection-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// Pure logic port of truck_inspection_doctor.py. No DOM access in this block.
+function pyRepr(v) {
+  if (v === null || v === undefined) return "None";
+  if (typeof v === "string") {
+    var hasSingle = v.indexOf("'") >= 0, hasDouble = v.indexOf('"') >= 0;
+    var quote = (hasSingle && !hasDouble) ? '"' : "'";
+    var out = "";
+    for (var i = 0; i < v.length; i++) {
+      var ch = v[i], code = v.charCodeAt(i);
+      if (ch === "\\") out += "\\\\";
+      else if (ch === quote) out += "\\" + quote;
+      else if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else if (code < 32 || code === 127) out += "\\x" + ("0" + code.toString(16)).slice(-2);
+      else out += ch;
+    }
+    return quote + out + quote;
+  }
+  return String(v);
+}
+function parseCsvRows(text) {
+  text = String(text == null ? "" : text).replace(/^\uFEFF/, "");
+  var rows = [], row = [], field = "", inQuotes = false, atFieldStart = true, touched = false, i, ch;
+  function endRow() {
+    if (!touched && row.length === 0 && field === "") rows.push([]);
+    else { row.push(field); rows.push(row); }
+    row = []; field = ""; atFieldStart = true; touched = false;
+  }
+  for (i = 0; i < text.length; i++) {
+    ch = text[i];
+    if (inQuotes) {
+      touched = true;
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"' && atFieldStart) { inQuotes = true; atFieldStart = false; touched = true; }
+    else if (ch === ",") { row.push(field); field = ""; atFieldStart = true; touched = true; }
+    else if (ch === "\r") { if (text[i + 1] !== "\n") endRow(); }
+    else if (ch === "\n") { endRow(); }
+    else { field += ch; atFieldStart = false; touched = true; }
+  }
+  if (field !== "" || row.length || inQuotes) { row.push(field); rows.push(row); }
+  return rows;
+}
+function daysInMonth(y, mo) {
+  return [31, (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+}
+function makeTs(y, mo, d, hh, mi, ss, micro, offsetMin) {
+  if (mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo)) return null;
+  if (hh > 23 || mi > 59 || ss > 59) return null;
+  if (offsetMin === null || offsetMin === undefined) offsetMin = 0;
+  if (offsetMin < -1439 || offsetMin > 1439) return null;
+  var wallUs = (((Date.UTC(y, mo - 1, d, hh, mi, ss) / 1000) * 1000000) + micro);
+  return { us: wallUs - offsetMin * 60000000, wallUs: wallUs };
+}
+function parseTimestamp(text) {
+  if (text === null || text === undefined) return null;
+  text = String(text).trim();
+  if (!text) return null;
+  var candidate = text;
+  var m;
+  // datetime.fromisoformat path (with trailing Z handled like Python).
+  var isoText = candidate;
+  if (/[Zz]$/.test(isoText)) isoText = isoText.slice(0, -1) + "+00:00";
+  m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?([+-]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?)?$/.exec(isoText);
+  if (m && (m[4] !== undefined || m[8] === undefined)) {
+    var micro = 0;
+    if (m[7]) micro = parseInt((m[7] + "000000").slice(0, 6), 10);
+    var off = 0;
+    if (m[8]) {
+      var om = /^([+-])(\d{2}):(\d{2})/.exec(m[8]);
+      off = (parseInt(om[2], 10) * 60 + parseInt(om[3], 10)) * (om[1] === "-" ? -1 : 1);
+    }
+    var ts = makeTs(+m[1], +m[2], +m[3], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0, m[6] ? +m[6] : 0, micro, off);
+    if (ts) return ts;
+  }
+  // strptime fallback formats, in the Python order.
+  var fmts = [
+    [/^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2}):(\d{1,2})$/, "ymd"],
+    [/^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{1,2}):(\d{1,2})$/, "ymd"],
+    [/^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{1,2})$/, "ymd"],
+    [/^(\d{4})-(\d{1,2})-(\d{1,2})$/, "ymd"],
+    [/^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{1,2})$/, "dmy"],
+    [/^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{1,2})$/, "mdy"],
+    [/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, "dmy"],
+    [/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/, "mdy"]
+  ];
+  for (var i = 0; i < fmts.length; i++) {
+    m = fmts[i][0].exec(candidate);
+    if (!m) continue;
+    var y, mo, d;
+    if (fmts[i][1] === "ymd") { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if (fmts[i][1] === "dmy") { d = +m[1]; mo = +m[2]; y = +m[3]; }
+    else { mo = +m[1]; d = +m[2]; y = +m[3]; }
+    var base = 4;
+    var hh = m[base] !== undefined ? +m[base] : 0;
+    var mi = m[base + 1] !== undefined ? +m[base + 1] : 0;
+    var ss = m[base + 2] !== undefined ? +m[base + 2] : 0;
+    var t2 = makeTs(y, mo, d, hh, mi, ss, 0, 0);
+    if (t2) return t2;
+  }
+  return null;
+}
+function pad2(n) { var s = String(n); while (s.length < 2) s = "0" + s; return s; }
+function fmtDate(ts) {
+  var dt = new Date(ts.wallUs / 1000);
+  var y = String(dt.getUTCFullYear()); while (y.length < 4) y = "0" + y;
+  return y + "-" + pad2(dt.getUTCMonth() + 1) + "-" + pad2(dt.getUTCDate());
+}
+function fmtDateTime(ts) {
+  var dt = new Date(ts.wallUs / 1000);
+  return fmtDate(ts) + " " + pad2(dt.getUTCHours()) + ":" + pad2(dt.getUTCMinutes());
+}
+function wallDayNumber(ts) { return Math.floor(ts.wallUs / 86400000000); }
+function fmtDayNumber(days) {
+  var dt = new Date(days * 86400000);
+  var y = String(dt.getUTCFullYear()); while (y.length < 4) y = "0" + y;
+  return y + "-" + pad2(dt.getUTCMonth() + 1) + "-" + pad2(dt.getUTCDate());
+}
+var TRUE_VALUES = { "yes": 1, "true": 1, "1": 1, "y": 1, "t": 1 };
+var FALSE_VALUES = { "no": 1, "false": 1, "0": 1, "n": 1, "f": 1, "": 1 };
+function parseBool(text) {
+  if (text === null || text === undefined) return null;
+  var t = String(text).trim().toLowerCase();
+  if (TRUE_VALUES[t]) return true;
+  if (FALSE_VALUES[t]) return false;
+  return null;
+}
+var KNOWN_SEVERITIES = ["none", "minor", "safety-critical"];
+var MIN_US = -62135596800000000;
+function F(inspection, rule, severity, message) { return { inspection: inspection, rule: rule, severity: severity, message: message }; }
+function findingStr(f) { return f.severity.toUpperCase() + " [" + f.rule + "] " + f.inspection + ": " + f.message; }
+function padRight(s, w) { s = String(s); while (s.length < w) s += " "; return s; }
+function padLeft(s, w) { s = String(s); while (s.length < w) s = " " + s; return s; }
+window.runTool = function (inputText, options) {
+  options = options || {};
+  var asOfText = (options.asOf === undefined || options.asOf === "") ? "2026-11-18" : String(options.asOf);
+  var asOf = parseTimestamp(asOfText);
+  if (asOf === null) return "error: --as-of " + pyRepr(asOfText) + " is not a readable date\n";
+  var rows = parseCsvRows(inputText == null ? "" : inputText);
+  if (!rows.length) return "error: input is empty, no header row found\n";
+  var header = rows[0].map(function (n) { return String(n).trim(); });
+  function findColumn(names) {
+    for (var i = 0; i < names.length; i++) if (header.indexOf(names[i]) >= 0) return names[i];
+    return null;
+  }
+  var idColumn = findColumn(["inspection_id", "id", "dvir_id"]);
+  if (idColumn === null) return "error: input has no inspection_id or id column (header is: " + header.join(", ") + ")\n";
+  var unitColumn = findColumn(["unit_id", "unit", "truck_id", "vehicle_id"]);
+  if (unitColumn === null) return "error: input has no unit_id or unit column (header is: " + header.join(", ") + ")\n";
+  var dateColumn = findColumn(["inspection_date", "date", "dvir_date", "inspected_at"]);
+  if (dateColumn === null) return "error: input has no inspection_date or date column (header is: " + header.join(", ") + ")\n";
+  var driverColumn = findColumn(["driver", "driver_name"]);
+  var defectColumn = findColumn(["defect_found", "defect", "has_defect"]);
+  var severityColumn = findColumn(["defect_severity", "severity"]);
+  var descriptionColumn = findColumn(["defect_description", "defect", "description"]);
+  var certifiedColumn = findColumn(["repair_certified", "certified", "repair_certification"]);
+  var certifiedAtColumn = findColumn(["repair_certified_at", "certified_at"]);
+  var dispatchedColumn = findColumn(["dispatched", "dispatched_after_defect"]);
+  var signedColumn = findColumn(["driver_signed", "signed", "signature"]);
+  var odometerColumn = findColumn(["odometer", "odometer_reading", "miles"]);
+  var findings = [], inspections = [];
+  var seenIds = new Set();
+  for (var r = 1; r < rows.length; r++) {
+    var row = rows[r];
+    var lineNumber = r + 1;
+    if (!row.length || row.every(function (c) { return !String(c).trim(); })) continue;
+    if (row.length !== header.length) {
+      findings.push(F("row " + lineNumber, "malformed-row", "error",
+        "row has " + row.length + " fields but the header has " + header.length + ", so the row was skipped"));
+      continue;
+    }
+    var cells = {};
+    header.forEach(function (n, i) { cells[n] = String(row[i]).trim(); });
+    var inspectionId = cells[idColumn];
+    if (!inspectionId) {
+      findings.push(F("row " + lineNumber, "missing-inspection-id", "error",
+        "row has no inspection id, so the inspection cannot be matched to a unit"));
+      inspectionId = "row " + lineNumber;
+    }
+    if (seenIds.has(inspectionId)) {
+      findings.push(F(inspectionId, "duplicate-inspection-id", "error",
+        "inspection id appears more than once in the export"));
+    } else seenIds.add(inspectionId);
+    var unitId = cells[unitColumn];
+    if (!unitId) {
+      findings.push(F(inspectionId, "missing-unit-id", "error",
+        "inspection has no unit id, so it cannot be matched to a truck"));
+    }
+    var dateRaw = cells[dateColumn];
+    var inspectionDate = null;
+    if (!dateRaw) {
+      findings.push(F(inspectionId, "missing-inspection-date", "error",
+        "inspection has no inspection date, so the daily inspection chain cannot be checked"));
+    } else {
+      inspectionDate = parseTimestamp(dateRaw);
+      if (inspectionDate === null) {
+        findings.push(F(inspectionId, "invalid-timestamp", "error",
+          "inspection_date " + pyRepr(dateRaw) + " is not a readable date"));
+      } else if (inspectionDate.us > asOf.us) {
+        findings.push(F(inspectionId, "future-timestamp", "error",
+          "inspection_date " + fmtDateTime(inspectionDate) + " is after the as-of date " + fmtDateTime(asOf)));
+      }
+    }
+    var certifiedAt = null;
+    if (certifiedAtColumn !== null) {
+      var certifiedRaw = cells[certifiedAtColumn];
+      if (certifiedRaw) {
+        certifiedAt = parseTimestamp(certifiedRaw);
+        if (certifiedAt === null) {
+          findings.push(F(inspectionId, "invalid-timestamp", "error",
+            "repair_certified_at " + pyRepr(certifiedRaw) + " is not a readable date"));
+        }
+      }
+    }
+    inspections.push({
+      id: inspectionId,
+      unit: unitId,
+      driver: driverColumn === null ? "" : cells[driverColumn],
+      date: inspectionDate,
+      dateRaw: dateRaw,
+      defectFound: defectColumn === null ? false : parseBool(cells[defectColumn]),
+      severity: severityColumn === null ? "" : cells[severityColumn].toLowerCase(),
+      description: descriptionColumn === null ? "" : cells[descriptionColumn],
+      repairCertified: certifiedColumn === null ? false : parseBool(cells[certifiedColumn]),
+      certifiedAt: certifiedAt,
+      dispatched: dispatchedColumn === null ? false : parseBool(cells[dispatchedColumn]),
+      driverSigned: signedColumn === null ? false : parseBool(cells[signedColumn]),
+      odometer: odometerColumn === null ? "" : cells[odometerColumn],
+      line: lineNumber
+    });
+  }
+  // audit
+  var byUnit = new Map();
+  inspections.forEach(function (ins) {
+    if (ins.unit) {
+      if (!byUnit.has(ins.unit)) byUnit.set(ins.unit, []);
+      byUnit.get(ins.unit).push(ins);
+    }
+  });
+  var defectGroups = new Map();
+  inspections.forEach(function (ins) {
+    if (ins.defectFound && ins.description) {
+      var key = JSON.stringify([ins.unit, ins.description.trim().toLowerCase()]);
+      if (!defectGroups.has(key)) defectGroups.set(key, []);
+      defectGroups.get(key).push(ins);
+    }
+  });
+  defectGroups.forEach(function (group) {
+    group.sort(function (a, b) {
+      var ka = a.date ? a.date.us : MIN_US, kb = b.date ? b.date.us : MIN_US;
+      return ka < kb ? -1 : (ka > kb ? 1 : 0);
+    });
+  });
+  inspections.forEach(function (ins) {
+    var inspectionId = ins.id, unit = ins.unit, defectFound = ins.defectFound,
+        severity = ins.severity, description = ins.description,
+        certified = ins.repairCertified, dispatched = ins.dispatched, signed = ins.driverSigned;
+    if (signed === false) {
+      findings.push(F(inspectionId, "missing-signature", "error",
+        "inspection has no driver signature, so the DVIR is not a signed driver report"));
+    }
+    if (!ins.odometer) {
+      findings.push(F(inspectionId, "missing-odometer", "warning",
+        "inspection has no odometer reading, so mileage between inspections cannot be checked"));
+    }
+    if (defectFound) {
+      if (!severity) {
+        findings.push(F(inspectionId, "missing-severity", "error",
+          "a defect was found but no defect severity is recorded"));
+      } else if (KNOWN_SEVERITIES.indexOf(severity) < 0) {
+        findings.push(F(inspectionId, "invalid-severity", "error",
+          "defect severity " + pyRepr(severity) + " is not a known severity (none, minor, safety-critical)"));
+      }
+      if (!description) {
+        findings.push(F(inspectionId, "defect-no-description", "warning",
+          "a defect was found but no defect description is recorded, so the repair cannot be matched to a fix"));
+      }
+      if (severity === "safety-critical") {
+        if (!certified) {
+          findings.push(F(inspectionId, "defect-not-certified", "error",
+            "a safety-critical defect has no repair certification, so the truck must not run until it is certified"));
+        }
+        if (dispatched) {
+          findings.push(F(inspectionId, "safety-critical-dispatched", "error",
+            "a safety-critical defect was found and the truck was still dispatched"));
+        }
+      } else if (severity === "minor" && !certified) {
+        findings.push(F(inspectionId, "minor-defect-uncertified", "warning",
+          "a minor defect has no repair certification, so it should be fixed before it becomes a safety problem"));
+      }
+      if (description && unit) {
+        var key = JSON.stringify([unit, description.trim().toLowerCase()]);
+        var group = defectGroups.get(key) || [];
+        if (group.length >= 2) {
+          var position = group.indexOf(ins);
+          if (position > 0 && !certified) {
+            findings.push(F(inspectionId, "duplicate-defect", "error",
+              "defect " + pyRepr(description) + " on unit " + unit + " was already reported and has no repair certification, so it was reported twice with no fix"));
+          }
+          if (position > 0 && group.slice(0, position).some(function (item) { return !!item.repairCertified; })) {
+            findings.push(F(inspectionId, "recurring-defect", "warning",
+              "defect " + pyRepr(description) + " on unit " + unit + " was certified before and came back, so the fix did not hold"));
+          }
+        }
+      }
+    }
+  });
+  var sortedUnitNames = Array.from(byUnit.keys()).sort();
+  sortedUnitNames.forEach(function (unit) {
+    var group = byUnit.get(unit);
+    var dated = group.filter(function (item) { return item.date !== null && item.date.us <= asOf.us; });
+    if (!dated.length) return;
+    var latest = dated[0];
+    dated.forEach(function (item) { if (item.date.us > latest.date.us) latest = item; });
+    var gapDays = wallDayNumber(asOf) - wallDayNumber(latest.date);
+    if (gapDays > 1) {
+      findings.push(F(latest.id, "missed-inspection", "error",
+        "unit " + unit + " has no inspection since " + fmtDate(latest.date) + ", so the daily inspection for " + fmtDayNumber(wallDayNumber(asOf) - 1) + " is missing"));
+    }
+  });
+  // summarize
+  var errors = findings.filter(function (f) { return f.severity === "error"; }).length;
+  var warnings = findings.length - errors;
+  var unitSet = new Set();
+  inspections.forEach(function (ins) { if (ins.unit) unitSet.add(ins.unit); });
+  var missedUnits = new Set();
+  unitSet.forEach(function (unit) {
+    var dated = inspections.filter(function (item) {
+      return item.unit === unit && item.date !== null && item.date.us <= asOf.us;
+    });
+    if (!dated.length) return;
+    var latest = dated[0].date;
+    dated.forEach(function (item) { if (item.date.us > latest.us) latest = item.date; });
+    if (wallDayNumber(asOf) - wallDayNumber(latest) > 1) missedUnits.add(unit);
+  });
+  var safety = inspections.filter(function (ins) { return ins.severity === "safety-critical"; }).length;
+  var uncertified = inspections.filter(function (ins) { return ins.defectFound && !ins.repairCertified; }).length;
+  var perUnit = new Map();
+  inspections.forEach(function (ins) {
+    var unit = ins.unit || "(no unit)";
+    if (!perUnit.has(unit)) perUnit.set(unit, { unit: unit, inspections: 0, defects: 0, safetyCritical: 0, uncertified: 0 });
+    var rowU = perUnit.get(unit);
+    rowU.inspections += 1;
+    if (ins.defectFound) {
+      rowU.defects += 1;
+      if (ins.severity === "safety-critical") rowU.safetyCritical += 1;
+      if (!ins.repairCertified) rowU.uncertified += 1;
+    }
+  });
+  var unitRows = Array.from(perUnit.values()).sort(function (a, b) {
+    return a.unit < b.unit ? -1 : (a.unit > b.unit ? 1 : 0);
+  });
+  // render_text
+  var lines = findings.map(findingStr);
+  lines.push("");
+  lines.push("Inspections: " + inspections.length + ", findings: " + findings.length + ", errors: " + errors + ", warnings: " + warnings);
+  lines.push("Units: " + unitSet.size + ", units with a missed daily inspection: " + missedUnits.size + ", safety-critical defects: " + safety + ", uncertified defects: " + uncertified);
+  lines.push("");
+  lines.push("Per-unit summary:");
+  lines.push(padRight("unit", 10) + " " + padLeft("inspections", 12) + " " + padLeft("defects", 8) + " " + padLeft("safety", 8) + " " + padLeft("uncertified", 12));
+  unitRows.forEach(function (rowU) {
+    lines.push(padRight(rowU.unit, 10) + " " + padLeft(rowU.inspections, 12) + " " + padLeft(rowU.defects, 8) + " " + padLeft(rowU.safetyCritical, 8) + " " + padLeft(rowU.uncertified, 12));
+  });
+  if (findings.length === 0) { lines.push(""); lines.push("All inspections clean."); }
+  return lines.join("\n") + "\n";
+};
+</script>
+<script>
+var SAMPLE = "inspection_id,unit_id,driver,inspection_date,defect_found,defect_severity,defect_description,repair_certified,repair_certified_at,dispatched,driver_signed,odometer\nI-001,T-101,Ana,2026-11-18,no,none,,no,,no,yes,120100\nI-002,T-102,Ben,2026-11-18,yes,minor,Worn wiper blade,no,,no,yes,98450\nI-003,T-103,Cara,2026-11-17,yes,safety-critical,Brake air leak,no,,yes,yes,201300\nI-004,T-104,Dan,2026-11-16,no,none,,no,,no,yes,150000\nI-005,T-105,Eve,2026-11-18,yes,safety-critical,Cracked windshield,yes,2026-11-18,no,yes,88200\nI-006,T-101,Ana,2026-11-17,yes,minor,Low tire pressure,yes,2026-11-17,no,yes,120000\nI-007,T-102,Ben,2026-11-17,yes,minor,Worn wiper blade,no,,no,yes,98300\nI-008,T-103,Cara,2026-11-18,no,none,,no,,no,no,201400\nI-009,T-106,Frank,2026-11-15,no,none,,no,,no,yes,75000\nI-010,T-101,Ana,2026-11-16,yes,minor,,no,,no,yes,119900\nI-011,T-104,Dan,2026-11-15,yes,minor,Loose mirror,yes,2026-11-15,no,yes,149800\nI-012,T-105,Eve,2026-11-17,yes,minor,Worn wiper blade,yes,2026-11-17,no,yes,88100\nI-013,T-102,Ben,2026-11-16,yes,minor,Worn wiper blade,yes,2026-11-16,no,yes,98200\nI-014,T-103,Cara,not-a-date,no,none,,no,,no,yes,201500\nI-015,T-104,Dan,2026-12-01,no,none,,no,,no,yes,150100\nI-016,T-105,Eve,2026-11-17,yes,minor,,yes,2026-11-17,no,yes,88300\nI-017,T-106,Frank,2026-11-14,yes,minor,Headlight out,no,,no,yes,74900\nI-018,T-101,Ana,2026-11-15,no,none,,no,,no,yes,\nI-001,T-101,Ana,2026-11-18,no,none,,no,,no,yes,120100\nI-019,T-107,Grace,2026-11-18,no,none,,no,,no,yes,60000,extra-field\n,T-107,Grace,2026-11-18,no,none,,no,,no,yes,60000\nI-020,,Grace,2026-11-18,no,none,,no,,no,yes,60000\nI-021,T-103,Cara,,no,none,,no,,no,yes,201600\nI-022,T-101,Ana,2026-11-18,yes,catastrophic,Steering play,no,,no,yes,120200\n";
+var SAMPLE_CLEAN = "inspection_id,unit_id,driver,inspection_date,defect_found,defect_severity,defect_description,repair_certified,repair_certified_at,dispatched,driver_signed,odometer\nI-101,T-101,Ana,2026-11-18,no,none,,no,,no,yes,120100\nI-102,T-102,Ben,2026-11-18,yes,minor,Worn wiper blade,yes,2026-11-18,no,yes,98450\nI-103,T-103,Cara,2026-11-18,no,none,,no,,no,yes,201300\n";
+var SAMPLE_WARNINGS = "inspection_id,unit_id,driver,inspection_date,defect_found,defect_severity,defect_description,repair_certified,repair_certified_at,dispatched,driver_signed,odometer\nI-201,T-101,Ana,2026-11-18,yes,minor,Worn wiper blade,no,,no,yes,120100\nI-202,T-102,Ben,2026-11-18,no,none,,no,,no,yes,\n";
+var inputEl = document.getElementById("input");
+var outEl = document.getElementById("out");
+var lastReport = "";
+document.getElementById("file").addEventListener("change", function (ev) {
+  var f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function () { inputEl.value = String(reader.result || ""); };
+  reader.readAsText(f);
+});
+document.getElementById("sample").addEventListener("click", function () { inputEl.value = SAMPLE; });
+document.getElementById("sample-clean").addEventListener("click", function () { inputEl.value = SAMPLE_CLEAN; });
+document.getElementById("sample-warnings").addEventListener("click", function () { inputEl.value = SAMPLE_WARNINGS; });
+document.getElementById("run").addEventListener("click", function () {
+  var options = { asOf: document.getElementById("opt-asof").value };
+  try {
+    lastReport = window.runTool(inputEl.value, options);
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+});
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = "truck-inspection-report.txt";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>
